@@ -248,6 +248,20 @@ $tests +=
    NotExpectedValues = ($features -contains "encoder-av1-mf") ? @() : @( " av1_mf " )
    IsEnabled = (Get-IsOnWindowsOS)
 },
+@{
+   Name = "EncodersWinAV1D3D12VA"
+   CmdOption = "-encoders"
+   ExpectedValues = ($features -contains "encoder-av1-d3d12va") ? @( " av1_d3d12va " ) : @()
+   NotExpectedValues = ($features -contains "encoder-av1-d3d12va") ? @() : @( " av1_d3d12va " )
+   IsEnabled = (Get-IsOnWindowsOS)
+},
+@{
+   Name = "EncodersWinHEVCD3D12VA"
+   CmdOption = "-encoders"
+   ExpectedValues = ($features -contains "encoder-hevc-d3d12va") ? @( " hevc_d3d12va " ) : @()
+   NotExpectedValues = ($features -contains "encoder-hevc-d3d12va") ? @() : @( " hevc_d3d12va " )
+   IsEnabled = (Get-IsOnWindowsOS)
+},
 @{ 
    Name = "EncodersWinHEVCQSV"
    CmdOption = "-encoders"
