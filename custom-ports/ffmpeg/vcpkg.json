@@ -880,6 +880,8 @@
             "tsc-desktop-base",
             "encoder-aac-mf",
             "encoder-h264-mf",
+            "encoder-hevc-mf",
+            "encoder-av1-mf",
             "encoder-mp3-mf"
           ]
         }
@@ -1629,6 +1631,7 @@
     "encoder-asv2": { "description": "" },
     "encoder-av1-amf": { "description": "" },
     "encoder-av1-mediacodec": { "description": "" },
+    "encoder-av1-mf": { "description": "Media Foundation AV1 encoder" },
     "encoder-av1-nvenc": { "description": "" },
     "encoder-av1-qsv": { "description": "" },
     "encoder-av1-vaapi": { "description": "" },

@@ -242,6 +242,13 @@ $tests +=
    IsEnabled = (Get-IsOnWindowsOS)
 },
 @{
+   Name = "EncodersWinAV1MF"
+   CmdOption = "-encoders"
+   ExpectedValues = ($features -contains "encoder-av1-mf") ? @( " av1_mf " ) : @()
+   NotExpectedValues = ($features -contains "encoder-av1-mf") ? @() : @( " av1_mf " )
+   IsEnabled = (Get-IsOnWindowsOS)
+},
+@{ 
    Name = "EncodersWinHEVCQSV"
    CmdOption = "-encoders"
    ExpectedValues = ($features -contains "encoder-hevc-qsv") ? @( " hevc_qsv " ) : @()
