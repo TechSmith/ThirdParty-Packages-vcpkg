@@ -1,0 +1,652 @@
+diff --git a/exporters/otlp/README.md b/exporters/otlp/README.md
+index 627cf5a0..64efb434 100644
+--- a/exporters/otlp/README.md
++++ b/exporters/otlp/README.md
+@@ -39,9 +39,17 @@ like so:
+ ```cpp
+ OtlpHttpExporterOptions options;
+ options.url = "localhost:12345";
++options.proxy_url = "http://proxy.example:8080";
++options.no_proxy = "localhost,.example.net";
+ auto exporter = std::make_unique<otlp::OtlpHttpExporter>(options);
+ ```
+ 
++An empty `proxy_url` leaves the default Curl HTTP client's proxy selection to its
++normal environment-based behavior. `no_proxy` is a comma-separated bypass list.
++The same proxy URL is used for both HTTP and HTTPS endpoints. Curl determines
++the proxy type from the URL scheme; for example, `http://` uses an HTTP proxy,
++including for HTTPS destinations via CONNECT.
++
+ The OTLP File exporter offers some configuration options. To configure the exporter,
+ create an `OtlpFileExporterOptions` struct (defined in
+ [otlp_file_exporter_options.h](https://github.com/open-telemetry/opentelemetry-cpp/blob/main/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_file_exporter_options.h)
+@@ -88,6 +96,8 @@ auto exporter = std::make_unique<otlp::OtlpFileExporter>(options);
+ |                    |`OTEL_EXPORTER_OTLP_TRACES_TIMEOUT` |                                 |                                                                   |
+ |`http_headers`      |`OTEL_EXPORTER_OTLP_HEADERS`        |                                 | http headers                                                      |
+ |                    |`OTEL_EXPORTER_OTLP_TRACES_HEADERS` |                                 |                                                                   |
++|`proxy_url`         | n/a                                |                                 | Proxy URL for HTTP and HTTPS requests (default Curl HTTP client)   |
++|`no_proxy`          | n/a                                |                                 | Comma-separated proxy bypass hosts (default Curl HTTP client)      |
+ 
+ ### Configuration options ( OTLP File Exporter )
+ 
+diff --git a/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_client.h b/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_client.h
+index 2d891f17..889ddf31 100644
+--- a/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_client.h
++++ b/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_client.h
+@@ -55,6 +55,9 @@ struct OtlpHttpClientOptions
+   /** SSL options. */
+   ext::http::client::HttpSslOptions ssl_options;
+ 
++  /** Proxy options. */
++  ext::http::client::HttpProxyOptions proxy_options;
++
+   // By default, post binary data
+   HttpRequestContentType content_type = HttpRequestContentType::kBinary;
+ 
+@@ -119,7 +122,9 @@ struct OtlpHttpClientOptions
+       const std::shared_ptr<sdk::common::ThreadInstrumentation> &input_thread_instrumentation,
+       std::size_t input_concurrent_sessions         = 64,
+       std::size_t input_max_requests_per_connection = 8,
+-      nostd::string_view input_user_agent           = GetOtlpDefaultUserAgent())
++      nostd::string_view input_user_agent           = GetOtlpDefaultUserAgent(),
++      nostd::string_view input_proxy_url            = "",
++      nostd::string_view input_no_proxy             = "")
+       : url(input_url),
+         ssl_options(input_url,
+                     input_ssl_insecure_skip_verify,
+@@ -133,6 +138,7 @@ struct OtlpHttpClientOptions
+                     input_ssl_max_tls,
+                     input_ssl_cipher,
+                     input_ssl_cipher_suite),
++        proxy_options{std::string(input_proxy_url), std::string(input_no_proxy)},
+         content_type(input_content_type),
+         json_bytes_mapping(input_json_bytes_mapping),
+         compression(input_compression),
+diff --git a/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_exporter_options.h b/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_exporter_options.h
+index b146fd3b..dc3a0fd3 100644
+--- a/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_exporter_options.h
++++ b/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_exporter_options.h
+@@ -112,6 +112,12 @@ struct OPENTELEMETRY_EXPORT OtlpHttpExporterOptions
+   /** TLS cipher suite. */
+   std::string ssl_cipher_suite;
+ 
++  /** Proxy URL. */
++  std::string proxy_url;
++
++  /** Comma-separated list of hosts that should bypass the proxy. */
++  std::string no_proxy;
++
+   /** Compression type. */
+   std::string compression;
+ 
+diff --git a/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_log_record_exporter_options.h b/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_log_record_exporter_options.h
+index 60785ed9..45b07d7a 100644
+--- a/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_log_record_exporter_options.h
++++ b/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_log_record_exporter_options.h
+@@ -111,6 +111,12 @@ struct OPENTELEMETRY_EXPORT OtlpHttpLogRecordExporterOptions
+   /** TLS cipher suite. */
+   std::string ssl_cipher_suite;
+ 
++  /** Proxy URL. */
++  std::string proxy_url;
++
++  /** Comma-separated list of hosts that should bypass the proxy. */
++  std::string no_proxy;
++
+   /** Compression type. */
+   std::string compression;
+ 
+diff --git a/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_metric_exporter_options.h b/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_metric_exporter_options.h
+index 76f2e9a5..43b65770 100644
+--- a/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_metric_exporter_options.h
++++ b/exporters/otlp/include/opentelemetry/exporters/otlp/otlp_http_metric_exporter_options.h
+@@ -114,6 +114,12 @@ struct OPENTELEMETRY_EXPORT OtlpHttpMetricExporterOptions
+   /** TLS cipher suite. */
+   std::string ssl_cipher_suite;
+ 
++  /** Proxy URL. */
++  std::string proxy_url;
++
++  /** Comma-separated list of hosts that should bypass the proxy. */
++  std::string no_proxy;
++
+   /** Compression type. */
+   std::string compression;
+ 
+diff --git a/exporters/otlp/src/otlp_http_client.cc b/exporters/otlp/src/otlp_http_client.cc
+index 1f5e458c..7fc33740 100644
+--- a/exporters/otlp/src/otlp_http_client.cc
++++ b/exporters/otlp/src/otlp_http_client.cc
+@@ -1028,6 +1028,7 @@ OtlpHttpClient::createSession(
+   }
+   request->SetUri(http_uri_);
+   request->SetSslOptions(options_.ssl_options);
++  request->SetProxyOptions(options_.proxy_options);
+   request->SetTimeoutMs(std::chrono::duration_cast<std::chrono::milliseconds>(options_.timeout));
+   request->SetMethod(http_client::Method::Post);
+   request->SetBody(body_vec);
+diff --git a/exporters/otlp/src/otlp_http_exporter.cc b/exporters/otlp/src/otlp_http_exporter.cc
+index 1155b683..39112e1b 100644
+--- a/exporters/otlp/src/otlp_http_exporter.cc
++++ b/exporters/otlp/src/otlp_http_exporter.cc
+@@ -79,7 +79,15 @@ OtlpHttpExporter::OtlpHttpExporter(const OtlpHttpExporterOptions &options)
+           ,
+           options.max_concurrent_requests,
+           options.max_requests_per_connection
++#else
++          ,
++          64,
++          8
+ #endif
++          ,
++          GetOtlpDefaultUserAgent(),
++          options.proxy_url,
++          options.no_proxy
+           )))
+ {}
+ 
+@@ -116,7 +124,15 @@ OtlpHttpExporter::OtlpHttpExporter(const OtlpHttpExporterOptions &options,
+           ,
+           options.max_concurrent_requests,
+           options.max_requests_per_connection
++#else
++          ,
++          64,
++          8
+ #endif
++          ,
++          GetOtlpDefaultUserAgent(),
++          options.proxy_url,
++          options.no_proxy
+           )))
+ {}
+ 
+@@ -154,7 +170,15 @@ OtlpHttpExporter::OtlpHttpExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           factory))
+ {}
+@@ -194,7 +218,15 @@ OtlpHttpExporter::OtlpHttpExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           factory))
+ {}
+@@ -232,7 +264,15 @@ OtlpHttpExporter::OtlpHttpExporter(const OtlpHttpExporterOptions &options,
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           std::move(http_client)))
+ {}
+@@ -271,7 +311,15 @@ OtlpHttpExporter::OtlpHttpExporter(const OtlpHttpExporterOptions &options,
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           std::move(http_client)))
+ {}
+@@ -280,6 +328,8 @@ OtlpHttpExporter::OtlpHttpExporter(std::unique_ptr<OtlpHttpClient> http_client)
+     : options_(OtlpHttpExporterOptions()), http_client_(std::move(http_client))
+ {
+   options_.url                          = http_client_->GetOptions().url;
++  options_.proxy_url                    = http_client_->GetOptions().proxy_options.proxy_url;
++  options_.no_proxy                     = http_client_->GetOptions().proxy_options.no_proxy;
+   options_.content_type                 = http_client_->GetOptions().content_type;
+   options_.json_bytes_mapping           = http_client_->GetOptions().json_bytes_mapping;
+   options_.use_json_name                = http_client_->GetOptions().use_json_name;
+diff --git a/exporters/otlp/src/otlp_http_log_record_exporter.cc b/exporters/otlp/src/otlp_http_log_record_exporter.cc
+index 10d6af96..2ab414ea 100644
+--- a/exporters/otlp/src/otlp_http_log_record_exporter.cc
++++ b/exporters/otlp/src/otlp_http_log_record_exporter.cc
+@@ -82,7 +82,15 @@ OtlpHttpLogRecordExporter::OtlpHttpLogRecordExporter(
+           ,
+           options.max_concurrent_requests,
+           options.max_requests_per_connection
++#else
++          ,
++          64,
++          8
+ #endif
++          ,
++          GetOtlpDefaultUserAgent(),
++          options.proxy_url,
++          options.no_proxy
+           )))
+ {}
+ 
+@@ -120,7 +128,15 @@ OtlpHttpLogRecordExporter::OtlpHttpLogRecordExporter(
+           ,
+           options.max_concurrent_requests,
+           options.max_requests_per_connection
++#else
++          ,
++          64,
++          8
+ #endif
++          ,
++          GetOtlpDefaultUserAgent(),
++          options.proxy_url,
++          options.no_proxy
+           )))
+ {}
+ 
+@@ -158,7 +174,15 @@ OtlpHttpLogRecordExporter::OtlpHttpLogRecordExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           factory))
+ {}
+@@ -198,7 +222,15 @@ OtlpHttpLogRecordExporter::OtlpHttpLogRecordExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           factory))
+ {}
+@@ -237,7 +269,15 @@ OtlpHttpLogRecordExporter::OtlpHttpLogRecordExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           std::move(http_client)))
+ {}
+@@ -277,7 +317,15 @@ OtlpHttpLogRecordExporter::OtlpHttpLogRecordExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           std::move(http_client)))
+ {}
+@@ -286,6 +334,8 @@ OtlpHttpLogRecordExporter::OtlpHttpLogRecordExporter(std::unique_ptr<OtlpHttpCli
+     : options_(OtlpHttpLogRecordExporterOptions()), http_client_(std::move(http_client))
+ {
+   options_.url                          = http_client_->GetOptions().url;
++  options_.proxy_url                    = http_client_->GetOptions().proxy_options.proxy_url;
++  options_.no_proxy                     = http_client_->GetOptions().proxy_options.no_proxy;
+   options_.content_type                 = http_client_->GetOptions().content_type;
+   options_.json_bytes_mapping           = http_client_->GetOptions().json_bytes_mapping;
+   options_.use_json_name                = http_client_->GetOptions().use_json_name;
+diff --git a/exporters/otlp/src/otlp_http_metric_exporter.cc b/exporters/otlp/src/otlp_http_metric_exporter.cc
+index 782fc206..f19eb51e 100644
+--- a/exporters/otlp/src/otlp_http_metric_exporter.cc
++++ b/exporters/otlp/src/otlp_http_metric_exporter.cc
+@@ -83,7 +83,15 @@ OtlpHttpMetricExporter::OtlpHttpMetricExporter(const OtlpHttpMetricExporterOptio
+           ,
+           options.max_concurrent_requests,
+           options.max_requests_per_connection
++#else
++          ,
++          64,
++          8
+ #endif
++          ,
++          GetOtlpDefaultUserAgent(),
++          options.proxy_url,
++          options.no_proxy
+           )))
+ {}
+ 
+@@ -123,7 +131,15 @@ OtlpHttpMetricExporter::OtlpHttpMetricExporter(
+           ,
+           options.max_concurrent_requests,
+           options.max_requests_per_connection
++#else
++          ,
++          64,
++          8
+ #endif
++          ,
++          GetOtlpDefaultUserAgent(),
++          options.proxy_url,
++          options.no_proxy
+           )))
+ {}
+ 
+@@ -163,7 +179,15 @@ OtlpHttpMetricExporter::OtlpHttpMetricExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           factory))
+ {}
+@@ -205,7 +229,15 @@ OtlpHttpMetricExporter::OtlpHttpMetricExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           factory))
+ {}
+@@ -246,7 +278,15 @@ OtlpHttpMetricExporter::OtlpHttpMetricExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           std::move(http_client)))
+ {}
+@@ -288,7 +328,15 @@ OtlpHttpMetricExporter::OtlpHttpMetricExporter(
+                                 ,
+                                 options.max_concurrent_requests,
+                                 options.max_requests_per_connection
++#else
++                                ,
++                                64,
++                                8
+ #endif
++                                ,
++                                GetOtlpDefaultUserAgent(),
++                                options.proxy_url,
++                                options.no_proxy
+                                 ),
+           std::move(http_client)))
+ {}
+@@ -300,6 +348,8 @@ OtlpHttpMetricExporter::OtlpHttpMetricExporter(std::unique_ptr<OtlpHttpClient> h
+       http_client_(std::move(http_client))
+ {
+   options_.url                          = http_client_->GetOptions().url;
++  options_.proxy_url                    = http_client_->GetOptions().proxy_options.proxy_url;
++  options_.no_proxy                     = http_client_->GetOptions().proxy_options.no_proxy;
+   options_.content_type                 = http_client_->GetOptions().content_type;
+   options_.json_bytes_mapping           = http_client_->GetOptions().json_bytes_mapping;
+   options_.use_json_name                = http_client_->GetOptions().use_json_name;
+diff --git a/exporters/otlp/test/otlp_http_exporter_test.cc b/exporters/otlp/test/otlp_http_exporter_test.cc
+index 72adc689..93e696ee 100644
+--- a/exporters/otlp/test/otlp_http_exporter_test.cc
++++ b/exporters/otlp/test/otlp_http_exporter_test.cc
+@@ -84,6 +84,8 @@ static OtlpHttpClientOptions MakeOtlpHttpClientOptions(HttpRequestContentType co
+   options.content_type  = content_type;
+   options.console_debug = true;
+   options.timeout       = std::chrono::system_clock::duration::zero();
++  options.proxy_url = "http://proxy.example:8080";
++  options.no_proxy  = "localhost,.example.net";
+   options.http_headers.insert(std::make_pair("Custom-Header-Key", "Custom-Header-Value"));
+   options.retry_policy_max_attempts       = 0U;
+   options.retry_policy_initial_backoff    = std::chrono::duration<float>::zero();
+@@ -104,7 +106,8 @@ static OtlpHttpClientOptions MakeOtlpHttpClientOptions(HttpRequestContentType co
+       options.content_type, options.json_bytes_mapping, options.compression, options.use_json_name,
+       options.console_debug, options.timeout, options.http_headers,
+       options.retry_policy_max_attempts, options.retry_policy_initial_backoff,
+-      options.retry_policy_max_backoff, options.retry_policy_backoff_multiplier, not_instrumented);
++      options.retry_policy_max_backoff, options.retry_policy_backoff_multiplier, not_instrumented,
++      64, 8, GetOtlpDefaultUserAgent(), options.proxy_url, options.no_proxy);
+   if (!async_mode)
+   {
+     otlp_http_client_options.max_concurrent_requests = 0;
+@@ -219,6 +222,11 @@ class OtlpHttpExporterTestPeer : public ::testing::Test
+               }
+               ++received_trace_id_counter;
+ 
++              EXPECT_EQ("http://proxy.example:8080",
++                        mock_session->GetRequest()->proxy_options_.proxy_url);
++              EXPECT_EQ("localhost,.example.net",
++                        mock_session->GetRequest()->proxy_options_.no_proxy);
++
+               auto custom_header = mock_session->GetRequest()->headers_.find("Custom-Header-Key");
+               ASSERT_TRUE(custom_header != mock_session->GetRequest()->headers_.end());
+               if (custom_header != mock_session->GetRequest()->headers_.end())
+diff --git a/ext/include/opentelemetry/ext/http/client/curl/http_client_curl.h b/ext/include/opentelemetry/ext/http/client/curl/http_client_curl.h
+index 35392971..c1b7fd9a 100644
+--- a/ext/include/opentelemetry/ext/http/client/curl/http_client_curl.h
++++ b/ext/include/opentelemetry/ext/http/client/curl/http_client_curl.h
+@@ -72,6 +72,11 @@ class Request : public opentelemetry::ext::http::client::Request
+     ssl_options_ = ssl_options;
+   }
+ 
++  void SetProxyOptions(const HttpProxyOptions &proxy_options) noexcept override
++  {
++    proxy_options_ = proxy_options;
++  }
++
+   void SetBody(opentelemetry::ext::http::client::Body &body) noexcept override
+   {
+     body_ = std::move(body);
+@@ -115,6 +120,7 @@ class Request : public opentelemetry::ext::http::client::Request
+ public:
+   opentelemetry::ext::http::client::Method method_{opentelemetry::ext::http::client::Method::Get};
+   opentelemetry::ext::http::client::HttpSslOptions ssl_options_;
++  opentelemetry::ext::http::client::HttpProxyOptions proxy_options_;
+   opentelemetry::ext::http::client::Body body_;
+   opentelemetry::ext::http::client::Headers headers_;
+   std::string uri_;
+diff --git a/ext/include/opentelemetry/ext/http/client/curl/http_operation_curl.h b/ext/include/opentelemetry/ext/http/client/curl/http_operation_curl.h
+index 541b74a8..1bb23d16 100644
+--- a/ext/include/opentelemetry/ext/http/client/curl/http_operation_curl.h
++++ b/ext/include/opentelemetry/ext/http/client/curl/http_operation_curl.h
+@@ -174,7 +174,8 @@ class HttpOperation
+                 std::chrono::milliseconds http_conn_timeout = kDefaultHttpConnTimeout,
+                 bool reuse_connection                       = false,
+                 bool is_log_enabled                         = false,
+-                const opentelemetry::ext::http::client::RetryPolicy &retry_policy = {});
++                const opentelemetry::ext::http::client::RetryPolicy &retry_policy = {},
++                const opentelemetry::ext::http::client::HttpProxyOptions &proxy_options = {});
+ 
+   HttpOperation(const HttpOperation &)            = delete;
+   HttpOperation(HttpOperation &&)                 = delete;
+@@ -334,6 +335,7 @@ class HttpOperation
+   std::string url_;
+ 
+   const opentelemetry::ext::http::client::HttpSslOptions &ssl_options_;
++  opentelemetry::ext::http::client::HttpProxyOptions proxy_options_;
+ 
+   const Headers &request_headers_;
+   const opentelemetry::ext::http::client::Body &request_body_;
+diff --git a/ext/include/opentelemetry/ext/http/client/http_client.h b/ext/include/opentelemetry/ext/http/client/http_client.h
+index 56375198..73fac9cd 100644
+--- a/ext/include/opentelemetry/ext/http/client/http_client.h
++++ b/ext/include/opentelemetry/ext/http/client/http_client.h
+@@ -226,6 +226,14 @@ struct HttpSslOptions
+   std::string ssl_cipher_suite{};
+ };
+ 
++struct HttpProxyOptions
++{
++  /** Proxy URL. An empty URL leaves proxy selection to the HTTP client. */
++  std::string proxy_url;
++  /** Comma-separated list of hosts that should bypass the proxy. */
++  std::string no_proxy;
++};
++
+ using SecondsDecimal = std::chrono::duration<float, std::ratio<1>>;
+ 
+ struct RetryPolicy
+@@ -264,6 +272,12 @@ class Request
+ 
+   virtual void SetSslOptions(const HttpSslOptions &options) noexcept = 0;
+ 
++  /**
++   * Set proxy options when supported by the HTTP client implementation.
++   * The default implementation is a no-op for compatibility with existing clients.
++   */
++  virtual void SetProxyOptions(const HttpProxyOptions &) noexcept {}
++
+   virtual void SetBody(Body &body) noexcept = 0;
+ 
+   virtual void AddHeader(nostd::string_view name, nostd::string_view value) noexcept = 0;
+diff --git a/ext/src/http/client/curl/http_client_curl.cc b/ext/src/http/client/curl/http_client_curl.cc
+index 3a25e821..bf93cce1 100644
+--- a/ext/src/http/client/curl/http_client_curl.cc
++++ b/ext/src/http/client/curl/http_client_curl.cc
+@@ -204,7 +204,8 @@ void Session::SendRequest(
+       new HttpOperation(http_request_->method_, url, http_request_->ssl_options_, callback_ptr,
+                         http_request_->headers_, http_request_->body_, http_request_->compression_,
+                         false, http_request_->timeout_ms_, reuse_connection,
+-                        http_request_->is_log_enabled_, http_request_->retry_policy_));
++                        http_request_->is_log_enabled_, http_request_->retry_policy_,
++                        http_request_->proxy_options_));
+   bool success =
+       CURLE_OK == curl_operation_->SendAsync(this, [this, callback](HttpOperation &operation) {
+         if (operation.WasAborted())
+diff --git a/ext/src/http/client/curl/http_operation_curl.cc b/ext/src/http/client/curl/http_operation_curl.cc
+index abd8b3ea..416f472c 100644
+--- a/ext/src/http/client/curl/http_operation_curl.cc
++++ b/ext/src/http/client/curl/http_operation_curl.cc
+@@ -375,7 +375,8 @@ HttpOperation::HttpOperation(opentelemetry::ext::http::client::Method method,
+                              std::chrono::milliseconds http_conn_timeout,
+                              bool reuse_connection,
+                              bool is_log_enabled,
+-                             const RetryPolicy &retry_policy)
++                             const RetryPolicy &retry_policy,
++                             const HttpProxyOptions &proxy_options)
+     :  // Optional connection params
+       is_raw_response_(is_raw_response),
+       reuse_connection_(reuse_connection),
+@@ -385,6 +386,7 @@ HttpOperation::HttpOperation(opentelemetry::ext::http::client::Method method,
+       method_(method),
+       url_(std::move(url)),
+       ssl_options_(ssl_options),
++      proxy_options_(proxy_options),
+       // Local vars
+       request_headers_(request_headers),
+       request_body_(request_body),
+@@ -836,6 +838,24 @@ CURLcode HttpOperation::Setup()
+     return rc;
+   }
+ 
++  if (!proxy_options_.no_proxy.empty())
++  {
++    rc = SetCurlStrOption(CURLOPT_NOPROXY, proxy_options_.no_proxy.c_str());
++    if (rc != CURLE_OK)
++    {
++      return rc;
++    }
++  }
++
++  if (!proxy_options_.proxy_url.empty())
++  {
++    rc = SetCurlStrOption(CURLOPT_PROXY, proxy_options_.proxy_url.c_str());
++    if (rc != CURLE_OK)
++    {
++      return rc;
++    }
++  }
++
+   if (ssl_options_.use_ssl)
+   {
+     /* 1 - CA CERT */
+diff --git a/test_common/include/opentelemetry/test_common/ext/http/client/nosend/http_client_nosend.h b/test_common/include/opentelemetry/test_common/ext/http/client/nosend/http_client_nosend.h
+index 6cfb86bb..8b83d791 100644
+--- a/test_common/include/opentelemetry/test_common/ext/http/client/nosend/http_client_nosend.h
++++ b/test_common/include/opentelemetry/test_common/ext/http/client/nosend/http_client_nosend.h
+@@ -41,6 +41,11 @@ class Request : public opentelemetry::ext::http::client::Request
+     ssl_options_ = ssl_options;
+   }
+ 
++  void SetProxyOptions(const HttpProxyOptions &proxy_options) noexcept override
++  {
++    proxy_options_ = proxy_options;
++  }
++
+   void SetBody(opentelemetry::ext::http::client::Body &body) noexcept override
+   {
+     body_ = std::move(body);
+@@ -78,6 +83,7 @@ class Request : public opentelemetry::ext::http::client::Request
+ public:
+   opentelemetry::ext::http::client::Method method_{opentelemetry::ext::http::client::Method::Get};
+   opentelemetry::ext::http::client::HttpSslOptions ssl_options_;
++  opentelemetry::ext::http::client::HttpProxyOptions proxy_options_;
+   opentelemetry::ext::http::client::Body body_;
+   opentelemetry::ext::http::client::Headers headers_;
+   std::string uri_{"/"};
