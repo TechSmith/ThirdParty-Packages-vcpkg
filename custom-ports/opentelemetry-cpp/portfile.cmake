@@ -11,6 +11,7 @@ vcpkg_from_github(
     PATCHES
         fix-target_link.patch
         fix-pkgconfig-dependencies.patch
+        TSC_adding-http-and-https-proxy-options_1.28.0.patch
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
@@ -72,6 +73,8 @@ if(WITH_GENEVA OR WITH_USER_EVENTS)
     endif()
 endif()
 
+list(APPEND TSC_CUSTOM_DEFINES -Dprotobuf_MSVC_STATIC_RUNTIME=OFF)
+
 vcpkg_cmake_configure(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS
@@ -81,6 +84,7 @@ vcpkg_cmake_configure(
         -DWITH_BENCHMARK=OFF
         -DOPENTELEMETRY_EXTERNAL_COMPONENT_PATH=${OPENTELEMETRY_CPP_EXTERNAL_COMPONENTS}
         ${FEATURE_OPTIONS}
+        ${TSC_CUSTOM_DEFINES}
     MAYBE_UNUSED_VARIABLES
         WITH_GENEVA
         WITH_USER_EVENTS
