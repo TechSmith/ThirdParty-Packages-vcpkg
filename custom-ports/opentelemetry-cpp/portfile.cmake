@@ -11,7 +11,7 @@ vcpkg_from_github(
     PATCHES
         fix-target_link.patch
         fix-pkgconfig-dependencies.patch
-        TSC_adding-http-and-https-proxy-options_1.28.0.patch
+        TSC-adding-single-proxy-url-option-for-exporting-1.28.0.patch
 )
 
 vcpkg_check_features(OUT_FEATURE_OPTIONS FEATURE_OPTIONS
