@@ -2,7 +2,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO thorvg/thorvg
     REF "v${VERSION}"
-    SHA512 cfae7b94d2f56fe133687ce1ef5b4f91dd6b052ce93cee822e55e3fdda19ab8ce616cc1b18c240cf0db7137e5de0a001f19a313bb649a71a64d109a589e699b6
+    SHA512 daa282f68fa26d4552ee3a5f6507ef6da72a95332aac88d9ffdbdb1d3257f5323bd4054fe50fc954215a73fa3df0445560c2bfb1fae7a17534c29e9925ee41f2
     HEAD_REF master
     PATCHES
         harden-jerryscript.patch
