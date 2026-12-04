@@ -91,7 +91,7 @@ function Get-ArtifactName {
       $packageName = "$packageNameOnly-$linkType"
    }
 
-   if($null -ne $customTriplet) {
+   if(-not [string]::IsNullOrWhiteSpace($customTriplet)) {
        $buildName = $customTriplet
    } else {
        $buildName = $buildType
@@ -170,6 +170,7 @@ function Get-PackageInfo
       "bin" = $true
       "share" = $true
       "tools" = $false
+      "toolsMode" = "universal"
       "debug" = $false
     }
 
@@ -425,10 +426,14 @@ function Run-PrestageAndFinalizeBuildArtifactsStep {
        Create-FinalizedMacBuildArtifacts -arm64Dir "$destArm64LibDir" -x64Dir "$destX64LibDir" -universalDir "$destUniversalLibDir"
      }
      
-     if($publishInfo.tools -eq $true) {
-       $destUniversalToolsDir = "$preStagePath/tools"
-       Create-FinalizedMacBuildArtifacts -arm64Dir "$destArm64ToolsDir" -x64Dir "$destX64ToolsDir" -universalDir "$destUniversalToolsDir" -filenameFilter @("*")
-     }
+      if($publishInfo.tools -eq $true) {
+        $destUniversalToolsDir = "$preStagePath/tools"
+        $toolsMode = if ([string]::IsNullOrWhiteSpace($publishInfo.toolsMode)) { 'universal' } else { $publishInfo.toolsMode }
+        if ($toolsMode -notin @('universal', 'arm64')) {
+          throw "Invalid Mac toolsMode '$toolsMode'; expected 'universal' or 'arm64'."
+        }
+        Create-FinalizedMacBuildArtifacts -arm64Dir "$destArm64ToolsDir" -x64Dir "$destX64ToolsDir" -universalDir "$destUniversalToolsDir" -filenameFilter @("*") -toolsMode $toolsMode
+      }
    }
 }
 
