@@ -684,7 +684,7 @@
     {
       "name": "opentelemetry-cpp",
       "mac": {
-        "package": "opentelemetry-cpp[otlp-http]",
+        "package": "opentelemetry-cpp[otlp-http,otlp-file]",
         "linkType": "static",
         "buildType": "release",
         "vcpkgHash": "2026.07.29",
@@ -698,7 +698,7 @@
         }
       },
       "win": {
-        "package": "opentelemetry-cpp[otlp-http]",
+        "package": "opentelemetry-cpp[otlp-http,otlp-file]",
         "customTriplet": "x64-windows-static-md",
         "vcpkgHash": "2026.07.29",
         "publish": {
@@ -711,7 +711,7 @@
         }
       },
       "linux": {
-        "package": "opentelemetry-cpp[otlp-http]",
+        "package": "opentelemetry-cpp[otlp-http,otlp-file]",
         "linkType": "static",
         "buildType": "release",
         "vcpkgHash": "2026.07.29",
