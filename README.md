@@ -80,6 +80,26 @@ pwsh
 
 _† Note: Given that WSL is quite slow when reading / writing files between Linux and Windows, it is actually best to run builds directly within a Linux mounted file location (for example, in wsl you may want to clone this repo to `~/code/ThirdParty-Packages-vcpkg` and use this instead of using the Windows-mounted location of something like `/mnt/c/code/ThirdParty-Packages-vcpkg`)._
 
+## Qt package (6.12.0)
+
+`qt` uses upstream ports at `a8fd843b51157e24e6ced06a79ccdeb47a634527`, not custom Qt ports. The pre-build hook applies two static patches: one for module selection and one consolidated qtbase patch for runtime layout, metatypes and ARM64 macOS tools. The `qt` umbrella selects Qt Base, Declarative, Multimedia and SVG (plus required transitive modules), while Multimedia uses Windows Media Foundation / macOS AVFoundation by default. FFmpeg and signalsmith-stretch stay opt-in, not defaults.
+
+When changing the vcpkg pin, regenerate and verify the patch against a clean clone of that exact commit. Do not edit vcpkg manifest JSON dynamically in the hook; review upstream manifest changes and refresh the checked-in patch from a real git diff.
+
+- Windows: `qt-windows-x64-windows`; dynamic Debug + Release. Plugins and QML imports install under `bin/Qt/plugins`, `bin/Qt/qml` and `debug/bin/Qt/plugins`, `debug/bin/Qt/qml`. Qt runtime DLLs remain under `bin`/`debug/bin`; import libraries remain under `lib`/`debug/lib`. Qt metatypes install beside libraries under `lib/Qt/metatypes` and `debug/lib/Qt/metatypes`, alongside `include`, `share`, and `tools/Qt6`.
+- macOS: `qt-osx-release`; dynamic universal arm64 + x86_64 runtime and plugin/QML paths under `lib` (`lib/Qt/plugins`, `lib/Qt/qml`); normal dylibs remain in `lib`. Publish ARM64-native developer tools from the arm64 target triplet in `tools/Qt6`, with target Qt host-tool exports and qmake configuration patched to resolve inside the extracted prefix. Runtime libraries/plugins remain universal. The Intel runtime artifact remains required; building the SDK on an Intel Mac is not a requirement. No Qt package build or extracted-archive test has verified the final tool/export/config layout.
+- Point `CMAKE_PREFIX_PATH` at the extracted archive root. Keep its directory layout intact; deploy the matching platform/multimedia plugins and QML trees with consumers. CommonCpp integration is separate, future work.
+
+Focused local regressions live in `custom-steps/qt/qt-patches.tests.ps1`, `custom-steps/qt/qt-install.tests.ps1`, and the shared finalizer tests in `scripts/ps-modules/MacBuild/MacBuild.tests.ps1`. Run all three directly with Pester 5.7.1 or later:
+
+```powershell
+Invoke-Pester -Path ./custom-steps/qt/qt-patches.tests.ps1, ./custom-steps/qt/qt-install.tests.ps1, ./scripts/ps-modules/MacBuild/MacBuild.tests.ps1
+```
+
+The Qt patch tests check manifest selection/idempotence, platform runtime paths, native macOS tool configuration and artifact naming. The source-backed install fixtures additionally require a Qt v6.12.0 git checkout (`QT612_SOURCE_ROOT` or `_temp/qtbase-6.12-source`), CMake 3.25+, and Ninja; they configure and install small fixtures, not Qt itself. The MacBuild tests mock platform file/lipo operations and test universal runtime handling and ARM64 tools mode. No package build or archive smoke test is part of this local suite.
+
+Archive verification is **not implemented and remains deferred**: extract into a new path (including spaces), run ARM64 host tools with `--help`, query qmake/qtpaths, and configure a CMake consumer using the extracted root. On macOS verify ARM64 tool architectures on Apple silicon, universal runtime slices, loader paths, and generated metadata. The Windows build remains dynamic Debug + Release on stock `x64-windows`; Intel/macOS SDK buildability is not required. No Qt build/CI has been run for this implementation.
+
 ## Managing Version Information for Windows DLLs
 
 For Windows builds, packages can include version information metadata in their DLL files. This is managed through `version-info.json` files located in `custom-steps/<port-name>/` directories.
