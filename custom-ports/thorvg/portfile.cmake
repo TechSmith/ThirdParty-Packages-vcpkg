@@ -20,6 +20,12 @@ endif()
 #                           stack-overflow crashes from deeply recursive scripts.
 string(APPEND JERRY_HARDENING_FLAGS " -DJERRY_VM_HALT=1 -DJERRY_STACK_LIMIT=96")
 
+# Older Windows runtime libraries crash when initializing a std::mutex with the
+# constexpr constructor optimization. Disabling it avoids the crash.
+if(VCPKG_TARGET_IS_WINDOWS)
+    string(APPEND JERRY_HARDENING_FLAGS " -D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR")
+endif()
+
 vcpkg_configure_meson(
     SOURCE_PATH "${SOURCE_PATH}"
     OPTIONS
