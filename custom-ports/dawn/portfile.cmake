@@ -231,6 +231,28 @@ if(UTILS_SRC_HEADERS)
     file(INSTALL ${UTILS_SRC_HEADERS} DESTINATION "${CURRENT_PACKAGES_DIR}/include/src/utils")
 endif()
 
+# src/utils/compiler.h has #error checks requiring Dawn's global build defines
+# (DAWN_HAVE_UTILS_BUILD_CONFIG, and DAWN_ENABLE_ASSERTS when NDEBUG isn't set).
+# Patch only the installed copy so consumers including Tint's internal headers
+# get those defines automatically. Dawn's own build is unaffected.
+set(DAWN_COMPILER_H "${CURRENT_PACKAGES_DIR}/include/src/utils/compiler.h")
+file(READ "${DAWN_COMPILER_H}" DAWN_COMPILER_H_ORIGINAL)
+string(REGEX REPLACE
+    "(#if !defined\\(DAWN_HAVE_UTILS_BUILD_CONFIG\\)\r?\n)#error[^\r\n]*"
+    "\\1#define DAWN_HAVE_UTILS_BUILD_CONFIG 1 // TechSmith: defined for package consumers"
+    DAWN_COMPILER_H_PATCHED "${DAWN_COMPILER_H_ORIGINAL}")
+string(REGEX REPLACE
+    "(#if !defined\\(NDEBUG\\) && !defined\\(DAWN_ENABLE_ASSERTS\\)\r?\n(//[^\r\n]*\r?\n)*)#error[^\r\n]*"
+    "\\1#define DAWN_ENABLE_ASSERTS 1 // TechSmith: defined for package consumers"
+    DAWN_COMPILER_H_PATCHED "${DAWN_COMPILER_H_PATCHED}")
+string(FIND "${DAWN_COMPILER_H_PATCHED}" "#define DAWN_HAVE_UTILS_BUILD_CONFIG 1" DAWN_BUILD_CONFIG_DEFINE_POS)
+string(FIND "${DAWN_COMPILER_H_PATCHED}" "#define DAWN_ENABLE_ASSERTS 1" DAWN_ENABLE_ASSERTS_DEFINE_POS)
+if(DAWN_BUILD_CONFIG_DEFINE_POS EQUAL -1 OR DAWN_ENABLE_ASSERTS_DEFINE_POS EQUAL -1)
+    message(FATAL_ERROR "Failed to patch build config checks in ${DAWN_COMPILER_H}. "
+                        "Dawn may have changed this header; update the patch in portfile.cmake.")
+endif()
+file(WRITE "${DAWN_COMPILER_H}" "${DAWN_COMPILER_H_PATCHED}")
+
 # Copy SPIRV-Tools libraries that Dawn builds internally
 foreach(BUILD_DIR_SUFFIX ${BUILD_DIR_SUFFIXES})
     set(BUILD_DIR "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}${BUILD_DIR_SUFFIX}")
@@ -245,6 +267,74 @@ foreach(BUILD_DIR_SUFFIX ${BUILD_DIR_SUFFIXES})
     if(EXISTS "${BUILD_DIR}/third_party/spirv-tools/source/opt/${PREFIX}SPIRV-Tools-opt${SUFFIX}")
         file(COPY "${BUILD_DIR}/third_party/spirv-tools/source/opt/${PREFIX}SPIRV-Tools-opt${SUFFIX}" DESTINATION "${DST_DIR}")
     endif()
+endforeach()
+
+# Combine all Tint static libraries into a single dawn_tint library.
+# Tint's internal library names change between Dawn versions, so consumers
+# linking a single library don't need to maintain a list of Tint library names.
+# Placeholder (empty) libs and command-line tool helpers are skipped, and the
+# individual tint libraries are removed once combined.
+if(VCPKG_TARGET_IS_WINDOWS)
+    set(TINT_ARCHIVER "")
+    foreach(BUILD_DIR_SUFFIX ${BUILD_DIR_SUFFIXES})
+        set(TINT_CMAKE_CACHE "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}${BUILD_DIR_SUFFIX}/CMakeCache.txt")
+        if(NOT TINT_ARCHIVER AND EXISTS "${TINT_CMAKE_CACHE}")
+            file(STRINGS "${TINT_CMAKE_CACHE}" TINT_AR_LINE REGEX "^CMAKE_AR:FILEPATH=")
+            string(REGEX REPLACE "^CMAKE_AR:FILEPATH=" "" TINT_ARCHIVER "${TINT_AR_LINE}")
+        endif()
+    endforeach()
+    if(NOT TINT_ARCHIVER OR NOT EXISTS "${TINT_ARCHIVER}")
+        find_program(TINT_ARCHIVER NAMES lib.exe lib REQUIRED)
+    endif()
+elseif(VCPKG_TARGET_IS_OSX)
+    find_program(TINT_ARCHIVER NAMES libtool PATHS /usr/bin NO_DEFAULT_PATH REQUIRED)
+else()
+    message(FATAL_ERROR "Combining Tint libraries is only implemented for Windows and macOS.")
+endif()
+
+foreach(TINT_LIB_DIR "${CURRENT_PACKAGES_DIR}/lib" "${CURRENT_PACKAGES_DIR}/debug/lib")
+    if(NOT EXISTS "${TINT_LIB_DIR}")
+        continue()
+    endif()
+    if(TINT_LIB_DIR MATCHES "/debug/lib$")
+        set(TINT_CONFIG_SUFFIX "dbg")
+    else()
+        set(TINT_CONFIG_SUFFIX "rel")
+    endif()
+    file(GLOB TINT_LIBS "${TINT_LIB_DIR}/${PREFIX}tint_*${SUFFIX}")
+    set(TINT_LIBS_TO_COMBINE "")
+    foreach(TINT_LIB ${TINT_LIBS})
+        get_filename_component(TINT_LIB_NAME "${TINT_LIB}" NAME)
+        file(SIZE "${TINT_LIB}" TINT_LIB_SIZE)
+        if(TINT_LIB_SIZE GREATER 0 AND NOT TINT_LIB_NAME MATCHES "^${PREFIX}tint_cmd_")
+            list(APPEND TINT_LIBS_TO_COMBINE "${TINT_LIB}")
+        endif()
+    endforeach()
+    if(NOT TINT_LIBS_TO_COMBINE)
+        message(FATAL_ERROR "No Tint libraries found to combine in ${TINT_LIB_DIR}")
+    endif()
+
+    set(COMBINED_TINT_LIB "${TINT_LIB_DIR}/${PREFIX}dawn_tint${SUFFIX}")
+    set(TINT_RESPONSE_FILE "${CURRENT_BUILDTREES_DIR}/dawn_tint-${TARGET_TRIPLET}-${TINT_CONFIG_SUFFIX}.rsp")
+    if(VCPKG_TARGET_IS_WINDOWS)
+        list(TRANSFORM TINT_LIBS_TO_COMBINE REPLACE "^(.*)$" "\"\\1\"" OUTPUT_VARIABLE TINT_RSP_ENTRIES)
+        list(JOIN TINT_RSP_ENTRIES "\n" TINT_RSP_CONTENTS)
+        file(WRITE "${TINT_RESPONSE_FILE}" "${TINT_RSP_CONTENTS}\n")
+        set(TINT_COMBINE_COMMAND "${TINT_ARCHIVER}" /NOLOGO "/OUT:${COMBINED_TINT_LIB}" "@${TINT_RESPONSE_FILE}")
+    else()
+        list(JOIN TINT_LIBS_TO_COMBINE "\n" TINT_RSP_CONTENTS)
+        file(WRITE "${TINT_RESPONSE_FILE}" "${TINT_RSP_CONTENTS}\n")
+        set(TINT_COMBINE_COMMAND "${TINT_ARCHIVER}" -static -no_warning_for_no_symbols -o "${COMBINED_TINT_LIB}" -filelist "${TINT_RESPONSE_FILE}")
+    endif()
+
+    list(LENGTH TINT_LIBS_TO_COMBINE TINT_LIB_COUNT)
+    message(STATUS "Combining ${TINT_LIB_COUNT} Tint libraries into ${COMBINED_TINT_LIB}")
+    vcpkg_execute_required_process(
+        COMMAND ${TINT_COMBINE_COMMAND}
+        WORKING_DIRECTORY "${TINT_LIB_DIR}"
+        LOGNAME "combine-tint-${TARGET_TRIPLET}-${TINT_CONFIG_SUFFIX}"
+    )
+    file(REMOVE ${TINT_LIBS})
 endforeach()
 
 # Allow bin/webgpu_dawn.dll to be in the package even though this is a static build
