@@ -2,7 +2,7 @@ if (VCPKG_TARGET_IS_EMSCRIPTEN)
     vcpkg_download_distfile(ARCHIVE
         URLS "https://github.com/google/dawn/releases/download/v${VERSION}/emdawnwebgpu_pkg-v${VERSION}.zip"
         FILENAME "emdawnwebgpu_pkg-v${VERSION}.zip"
-        SHA512 5fd1c1d29c6657ae9e33a0fe27e27e7fd0147591e43e506d00bcc5d75c70327b3e020c777c71b3421e0c7afc245b2807b247cbf59ea581083c47ac2b60b80d3e
+        SHA512 86d3670e0c8af06ffd5f30b24e77800bfc16cb8e67aa57bb560f1ef50c85779620a9667bdcb930ae35a067af34becf1bf840de5f6a1e066241c307315bce584f
     )
     vcpkg_extract_source_archive(
         SOURCE_PATH
@@ -36,24 +36,16 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO google/dawn
     REF "v${VERSION}"
-    SHA512 59c398e3a218d3776dc258582d90f7ba0e95181fe049c2afdfc734d6c9edf3ba489b283db93a79e04fa3cf0a934a2c9cfbf3cb330b16fee08b343bc45d0a568d
+    SHA512 30fcc4420cdfef1a740dff71a5aaf563cbc450cc9ced184d95e69047f21c3e3659c545433d386165a40b8a5eb8fb9f49c5198f4ec5d52138141b3eb18cf1e605
     HEAD_REF master
     PATCHES
         001-fix-windows-build.patch
-        002-fix-uwp.patch
-        003-fix-d3d11.patch
         004-deps.patch
         005-bsd-support.patch
-        # https://github.com/google/dawn/commit/fa4a364b9ff215f9fe95823ec89ccc922cf7b254 added a tint writer for the null backend.
-        # When building dawn[core] which only enables dawns null backend and tints null writer, src/dawn/native/ShaderModule.cpp failed to compile
-        # as it was expecting a transitive include of tint::Bindings from a shader language writer.
-        007-fix-tint-null-only-writer.patch
         008-wrong-dxcapi-include.patch
-        009-fix-tint-install.patch
         010-fix-glslang.patch
         011-fix-dxc.patch
-        # https://github.com/google/dawn/commit/d0a283a7a5e6320ca919f9580590371086f41dd6
-        012-fix-non-target-leaking.patch
+        013-fix-absl-string-view.patch
         # Apple Clang does not support implicit CTAD for aggregates (P1816R0/P1021R4).
         # Add explicit deduction guide for the `overloaded` helper struct.
         1001-tsc-fix-overloaded-ctad-macos.patch
@@ -83,7 +75,7 @@ endfunction()
 checkout_in_path(
     "${SOURCE_PATH}/third_party/jinja2"
     "https://chromium.googlesource.com/chromium/src/third_party/jinja2"
-    "c3027d884967773057bf74b957e3fea87e5df4d7"
+    "fde3c16799bd5937e4f15aedc9037c89f96236b9"
 )
 
 checkout_in_path(
@@ -95,13 +87,13 @@ checkout_in_path(
 checkout_in_path(
     "${SOURCE_PATH}/third_party/spirv-headers/src"
     "https://github.com/KhronosGroup/SPIRV-Headers"
-    "ce9dfb01496073a02d74581ae909384763b41ff8"
+    "fb7d5ab23313c09950e95d55d88366a2ce6f40c6"
 )
 
 checkout_in_path(
     "${SOURCE_PATH}/third_party/spirv-tools/src"
     "https://github.com/KhronosGroup/SPIRV-Tools"
-    "34bc8ea6f3f84d5ed7739daa66b01e7273aed458"
+    "58239f33b7dc29c1ed9c4d1eba6a4713bde04160"
     PATCHES
         # Dawn sets SPIRV_WERROR to OFF when building SPIRV-Tools, but https://github.com/KhronosGroup/SPIRV-Tools/commit/337fdb6a284fe7f7e374a14271f8e20e579f3263 ignores that CMake variable and forces /WX
         006-msvc-spirv-tools-disable-warnaserror.patch
@@ -110,7 +102,7 @@ checkout_in_path(
 checkout_in_path(
     "${SOURCE_PATH}/third_party/webgpu-headers/src"
     "https://github.com/webgpu-native/webgpu-headers"
-    "7d3186c3dd2c708703524027b46b8703534ab3cc"
+    "a1dc77409bb2b8bd80540cbf4b8db219e123e909"
 )
 
 vcpkg_find_acquire_program(PYTHON3)
