@@ -2,7 +2,7 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO thorvg/thorvg
     REF "v${VERSION}"
-    SHA512 cfae7b94d2f56fe133687ce1ef5b4f91dd6b052ce93cee822e55e3fdda19ab8ce616cc1b18c240cf0db7137e5de0a001f19a313bb649a71a64d109a589e699b6
+    SHA512 daa282f68fa26d4552ee3a5f6507ef6da72a95332aac88d9ffdbdb1d3257f5323bd4054fe50fc954215a73fa3df0445560c2bfb1fae7a17534c29e9925ee41f2
     HEAD_REF master
     PATCHES
         harden-jerryscript.patch
@@ -19,6 +19,12 @@ endif()
 #   JERRY_STACK_LIMIT=96  — cap the JS native stack at 96 KB to prevent
 #                           stack-overflow crashes from deeply recursive scripts.
 string(APPEND JERRY_HARDENING_FLAGS " -DJERRY_VM_HALT=1 -DJERRY_STACK_LIMIT=96")
+
+# Older Windows runtime libraries crash when initializing a std::mutex with the
+# constexpr constructor optimization. Disabling it avoids the crash.
+if(VCPKG_TARGET_IS_WINDOWS)
+    string(APPEND JERRY_HARDENING_FLAGS " -D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR")
+endif()
 
 vcpkg_configure_meson(
     SOURCE_PATH "${SOURCE_PATH}"
