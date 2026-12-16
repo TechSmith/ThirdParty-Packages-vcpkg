@@ -1,0 +1,223 @@
+diff --git a/ports/qtbase/1001-tsc-metatypes-layout.patch b/ports/qtbase/1001-tsc-metatypes-layout.patch
+new file mode 100644
+index 0000000000..79df9e8ed8
+--- /dev/null
++++ b/ports/qtbase/1001-tsc-metatypes-layout.patch
+@@ -0,0 +1,18 @@
++diff --git a/cmake/QtModuleHelpers.cmake b/cmake/QtModuleHelpers.cmake
++index d428b0ef..79198a55 100644
++--- a/cmake/QtModuleHelpers.cmake
+++++ b/cmake/QtModuleHelpers.cmake
++@@ -912,7 +912,12 @@ set(QT_ALLOW_MISSING_TOOLS_PACKAGES TRUE)")
++     if (NOT ${arg_NO_GENERATE_METATYPES} AND NOT target_type STREQUAL "INTERFACE_LIBRARY")
++         set(args "")
++         if(QT_WILL_INSTALL)
++-            set(metatypes_install_dir "${INSTALL_ARCHDATADIR}/metatypes")
+++            if(WIN32 OR MACOS)
+++                # Keep metadata beside the libraries, including separate debug installs.
+++                set(metatypes_install_dir "${INSTALL_LIBDIR}/Qt/metatypes")
+++            else()
+++                set(metatypes_install_dir "${INSTALL_ARCHDATADIR}/metatypes")
+++            endif()
++             if(CMAKE_VERSION VERSION_GREATER_EQUAL "3.31")
++                 cmake_path(SET metatypes_install_dir NORMALIZE "${metatypes_install_dir}")
++             endif()
+diff --git a/ports/qtbase/cmake/qt_install_submodule.cmake b/ports/qtbase/cmake/qt_install_submodule.cmake
+index e00147fbee..4b6dec7377 100644
+--- a/ports/qtbase/cmake/qt_install_submodule.cmake
++++ b/ports/qtbase/cmake/qt_install_submodule.cmake
+@@ -179,6 +179,12 @@ function(qt_cmake_configure)
+         list(APPEND _qarg_OPTIONS "-DQT_HOST_PATH_CMAKE_DIR:PATH=${CURRENT_HOST_INSTALLED_DIR}/share")
+     endif()
+ 
++    # Build native tools alongside the target Qt on Apple Silicon. Qt renames
++    # in-build targets to avoid colliding with imported x64 host-tool targets.
++    if(VCPKG_TARGET_IS_OSX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
++        list(APPEND _qarg_OPTIONS "-DQT_FORCE_BUILD_TOOLS:BOOL=ON")
++    endif()
++
+     # Disable warning for CMAKE_(REQUIRE|DISABLE)_FIND_PACKAGE_<packagename>
+     string(REGEX MATCHALL "CMAKE_DISABLE_FIND_PACKAGE_[^:=]+" disabled_find_package "${_qarg_OPTIONS}")
+     list(APPEND _qarg_OPTIONS_MAYBE_UNUSED ${disabled_find_package})
+@@ -299,6 +305,13 @@ function(qt_cmake_configure)
+ endfunction()
+ 
+ function(qt_fix_prl_files)
++    if(VCPKG_TARGET_IS_WINDOWS)
++        set(qt_qmldir "bin/Qt/qml")
++    elseif(VCPKG_TARGET_IS_OSX)
++        set(qt_qmldir "lib/Qt/qml")
++    else()
++        set(qt_qmldir "${QT6_DIRECTORY_PREFIX}qml")
++    endif()
+     file(TO_CMAKE_PATH "${CURRENT_PACKAGES_DIR}/lib" package_dir)
+     file(TO_CMAKE_PATH "${package_dir}/lib" lib_path)
+     file(TO_CMAKE_PATH "${package_dir}/include/Qt6" include_path)
+@@ -310,7 +323,7 @@ function(qt_fix_prl_files)
+         string(REPLACE "${include_path}" "\$\$[QT_INSTALL_HEADERS]" _contents "${_contents}")
+         string(REPLACE "${install_prefix}" "\$\$[QT_INSTALL_PREFIX]" _contents "${_contents}")
+         string(REPLACE "[QT_INSTALL_PREFIX]/lib/objects-Debug" "[QT_INSTALL_LIBS]/objects-Debug" _contents "${_contents}")
+-        string(REPLACE "[QT_INSTALL_PREFIX]/Qt6/qml" "[QT_INSTALL_QML]" _contents "${_contents}")
++        string(REPLACE "[QT_INSTALL_PREFIX]/${qt_qmldir}" "[QT_INSTALL_QML]" _contents "${_contents}")
+         #Note: This only works without an extra if case since QT_INSTALL_PREFIX is the same for debug and release
+         file(WRITE "${prl_file}" "${_contents}")
+     endforeach()
+@@ -377,9 +390,8 @@ function(qt_fixup_and_cleanup)
+     endif()
+ 
+     if(VCPKG_TARGET_IS_WINDOWS AND VCPKG_LIBRARY_LINKAGE STREQUAL "dynamic")
+-        if(EXISTS "${CURRENT_PACKAGES_DIR}/bin/")
+-            file(COPY "${CURRENT_PACKAGES_DIR}/bin/" DESTINATION "${CURRENT_PACKAGES_DIR}/tools/Qt6/bin")
+-        endif()
++        # Resolve the tools' DLL dependencies without copying runtime plugin/QML trees.
++        vcpkg_copy_tool_dependencies("${qt_tooldest}")
+         file(GLOB_RECURSE _installed_dll_files RELATIVE "${CURRENT_INSTALLED_DIR}/tools/Qt6/bin" "${CURRENT_INSTALLED_DIR}/tools/Qt6/bin/*.dll")
+         foreach(_dll_to_remove IN LISTS _installed_dll_files)
+             file(GLOB_RECURSE _packaged_dll_file "${CURRENT_PACKAGES_DIR}/tools/Qt6/bin/${_dll_to_remove}")
+@@ -420,8 +432,16 @@ function(qt_install_submodule)
+                           ""
+                           "PATCHES;TOOL_NAMES;CONFIGURE_OPTIONS;CONFIGURE_OPTIONS_DEBUG;CONFIGURE_OPTIONS_RELEASE;CONFIGURE_OPTIONS_MAYBE_UNUSED")
+ 
+-    set(qt_plugindir ${QT6_DIRECTORY_PREFIX}plugins)
+-    set(qt_qmldir ${QT6_DIRECTORY_PREFIX}qml)
++    if(VCPKG_TARGET_IS_WINDOWS)
++        set(qt_plugindir "bin/Qt/plugins")
++        set(qt_qmldir "bin/Qt/qml")
++    elseif(VCPKG_TARGET_IS_OSX)
++        set(qt_plugindir "lib/Qt/plugins")
++        set(qt_qmldir "lib/Qt/qml")
++    else()
++        set(qt_plugindir "${QT6_DIRECTORY_PREFIX}plugins")
++        set(qt_qmldir "${QT6_DIRECTORY_PREFIX}qml")
++    endif()
+ 
+     qt_download_submodule(PATCHES ${_qis_PATCHES})
+ 
+diff --git a/ports/qtbase/portfile.cmake b/ports/qtbase/portfile.cmake
+index acc109959a..77d14c7127 100644
+--- a/ports/qtbase/portfile.cmake
++++ b/ports/qtbase/portfile.cmake
+@@ -30,6 +30,7 @@ set(${PORT}_PATCHES
+         fix-libresolv-test.patch
+         silence-winrtbase-coroutine-warnings.diff
+         md4c.diff
++        1001-tsc-metatypes-layout.patch
+ )
+ 
+ if(VCPKG_TARGET_IS_WINDOWS AND NOT VCPKG_TARGET_IS_MINGW)
+@@ -504,6 +505,20 @@ if(installed_to_host)
+     string(APPEND host_to_installed "/")
+ endif()
+ set(_file "${CMAKE_CURRENT_LIST_DIR}/qt.conf.in")
++if(VCPKG_TARGET_IS_WINDOWS)
++    set(QT6_PLUGINSDIR "bin/Qt/plugins")
++    set(QT6_QMLDIR "bin/Qt/qml")
++elseif(VCPKG_TARGET_IS_OSX)
++    set(QT6_PLUGINSDIR "lib/Qt/plugins")
++    set(QT6_QMLDIR "lib/Qt/qml")
++else()
++    set(QT6_PLUGINSDIR "${QT6_DIRECTORY_PREFIX}plugins")
++    set(QT6_QMLDIR "${QT6_DIRECTORY_PREFIX}qml")
++endif()
++set(QT6_HOST_BINDIR "bin")
++if(VCPKG_TARGET_IS_OSX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
++    set(QT6_HOST_BINDIR "tools/Qt6/bin")
++endif()
+ set(REL_PATH "")
+ set(REL_HOST_TO_DATA "\${CURRENT_INSTALLED_DIR}/")
+ set(LIBEXEC_DEBUG_SUFFIX "")
+@@ -511,10 +526,19 @@ configure_file("${_file}" "${CURRENT_PACKAGES_DIR}/tools/Qt6/qt_release.conf" @O
+ set(BACKUP_CURRENT_INSTALLED_DIR "${CURRENT_INSTALLED_DIR}")
+ set(BACKUP_CURRENT_HOST_INSTALLED_DIR "${CURRENT_HOST_INSTALLED_DIR}")
+ set(CURRENT_INSTALLED_DIR "./../../../")
+-set(CURRENT_HOST_INSTALLED_DIR "${CURRENT_INSTALLED_DIR}${installed_to_host}")
++if(VCPKG_TARGET_IS_OSX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
++    # Native ARM tools and target Qt are published together in one prefix.
++    set(CURRENT_HOST_INSTALLED_DIR "${CURRENT_INSTALLED_DIR}")
++else()
++    set(CURRENT_HOST_INSTALLED_DIR "${CURRENT_INSTALLED_DIR}${installed_to_host}")
++endif()
+ 
+ ## Configure installed qt.conf
+-set(REL_HOST_TO_DATA "${host_to_installed}")
++if(VCPKG_TARGET_IS_OSX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
++    set(REL_HOST_TO_DATA "")
++else()
++    set(REL_HOST_TO_DATA "${host_to_installed}")
++endif()
+ configure_file("${_file}" "${CURRENT_PACKAGES_DIR}/tools/Qt6/bin/qt.conf")
+ set(REL_PATH debug/)
+ if(VCPKG_TARGET_IS_WINDOWS)
+@@ -533,13 +557,26 @@ set(target_qt_conf "${CURRENT_PACKAGES_DIR}/tools/Qt6/bin/target_qt.conf")
+ if(EXISTS "${target_qt_conf}")
+     file(READ "${target_qt_conf}" qt_conf_contents)
+     string(REGEX REPLACE "Prefix=[^\n]+" "Prefix=./../../../" qt_conf_contents ${qt_conf_contents})
+-    string(REGEX REPLACE "HostData=[^\n]+" "HostData=./../${TARGET_TRIPLET}/share/Qt6" qt_conf_contents ${qt_conf_contents})
+-    string(REGEX REPLACE "HostPrefix=[^\n]+" "HostPrefix=./../../../../${_HOST_TRIPLET}" qt_conf_contents ${qt_conf_contents})
++    if(VCPKG_TARGET_IS_OSX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
++        # This native-target build publishes host tools and metadata in one archive.
++        string(REGEX REPLACE "HostData=[^\n]+" "HostData=share/Qt6" qt_conf_contents ${qt_conf_contents})
++        string(REGEX REPLACE "HostPrefix=[^\n]+" "HostPrefix=./../../../" qt_conf_contents ${qt_conf_contents})
++        string(REGEX REPLACE "HostBinaries=[^\n]+" "HostBinaries=tools/Qt6/bin" qt_conf_contents ${qt_conf_contents})
++        string(REGEX REPLACE "HostLibraries=[^\n]+" "HostLibraries=lib" qt_conf_contents ${qt_conf_contents})
++        string(REGEX REPLACE "HostLibraryExecutables=[^\n]+" "HostLibraryExecutables=tools/Qt6/bin" qt_conf_contents ${qt_conf_contents})
++    else()
++        string(REGEX REPLACE "HostData=[^\n]+" "HostData=./../${TARGET_TRIPLET}/share/Qt6" qt_conf_contents ${qt_conf_contents})
++        string(REGEX REPLACE "HostPrefix=[^\n]+" "HostPrefix=./../../../../${_HOST_TRIPLET}" qt_conf_contents ${qt_conf_contents})
++    endif()
+     file(WRITE "${target_qt_conf}" "${qt_conf_contents}")
+ 
+     if(script_suffix STREQUAL "")
+         foreach(name IN ITEMS qmake qmake6 qtpaths qtpaths6)
+-            vcpkg_replace_string("${CURRENT_PACKAGES_DIR}/tools/Qt6/bin/${name}" "${CURRENT_HOST_INSTALLED_DIR}/" "\"\$script_dir_path\"/../../../../${HOST_TRIPLET}/")
++            if(VCPKG_TARGET_IS_OSX AND VCPKG_TARGET_ARCHITECTURE STREQUAL "arm64")
++                vcpkg_replace_string("${CURRENT_PACKAGES_DIR}/tools/Qt6/bin/${name}" "${CURRENT_HOST_INSTALLED_DIR}/" "\"\$script_dir_path\"/../../../")
++            else()
++                vcpkg_replace_string("${CURRENT_PACKAGES_DIR}/tools/Qt6/bin/${name}" "${CURRENT_HOST_INSTALLED_DIR}/" "\"\$script_dir_path\"/../../../../${HOST_TRIPLET}/")
++            endif()
+         endforeach()
+     endif()
+ 
+@@ -547,7 +584,7 @@ if(EXISTS "${target_qt_conf}")
+       set(target_qt_conf_debug "${CURRENT_PACKAGES_DIR}/tools/Qt6/target_qt_debug.conf")
+       configure_file("${target_qt_conf}" "${target_qt_conf_debug}" COPYONLY)
+       file(READ "${target_qt_conf_debug}" qt_conf_contents)
+-      string(REGEX REPLACE "=(bin|lib|Qt6/plugins|Qt6/qml)" "=debug/\\1" qt_conf_contents ${qt_conf_contents})
++      string(REGEX REPLACE "=(bin|lib|Qt6/plugins|Qt6/qml|lib/Qt/plugins|lib/Qt/qml)" "=debug/\\1" qt_conf_contents ${qt_conf_contents})
+       file(WRITE "${target_qt_conf_debug}" "${qt_conf_contents}")
+ 
+       configure_file("${CURRENT_PACKAGES_DIR}/tools/Qt6/bin/qmake${script_suffix}" "${CURRENT_PACKAGES_DIR}/tools/Qt6/bin/qmake.debug${script_suffix}" COPYONLY)
+diff --git a/ports/qtbase/qt.conf.in b/ports/qtbase/qt.conf.in
+index 2dd392dde6..1f8f207d39 100644
+--- a/ports/qtbase/qt.conf.in
++++ b/ports/qtbase/qt.conf.in
+@@ -2,8 +2,8 @@
+ Prefix=${CURRENT_INSTALLED_DIR}
+ Headers=include/@QT6_DIRECTORY_PREFIX@
+ Libraries=@REL_PATH@lib
+-Plugins=@REL_PATH@@QT6_DIRECTORY_PREFIX@plugins
+-Qml2Imports=@REL_PATH@@QT6_DIRECTORY_PREFIX@qml
++Plugins=@REL_PATH@@QT6_PLUGINSDIR@
++Qml2Imports=@REL_PATH@@QT6_QMLDIR@
+ Documentation=doc/@QT6_DIRECTORY_PREFIX@
+ Binaries=@REL_PATH@bin
+ LibraryExecutables=tools/Qt6/bin@LIBEXEC_DEBUG_SUFFIX@
+@@ -15,8 +15,8 @@ Examples=share/examples/@QT6_DIRECTORY_PREFIX@
+ Prefix=${CURRENT_INSTALLED_DIR}
+ Headers=include/@QT6_DIRECTORY_PREFIX@
+ Libraries=@REL_PATH@lib
+-Plugins=@REL_PATH@@QT6_DIRECTORY_PREFIX@plugins
+-Qml2Imports=@REL_PATH@@QT6_DIRECTORY_PREFIX@qml
++Plugins=@REL_PATH@@QT6_PLUGINSDIR@
++Qml2Imports=@REL_PATH@@QT6_QMLDIR@
+ Documentation=doc/@QT6_DIRECTORY_PREFIX@
+ Binaries=@REL_PATH@bin
+ LibraryExecutables=tools/Qt6/bin@LIBEXEC_DEBUG_SUFFIX@
+@@ -26,6 +26,6 @@ Translations=translations/@QT6_DIRECTORY_PREFIX@
+ Examples=share/examples/@QT6_DIRECTORY_PREFIX@
+ HostPrefix=${CURRENT_HOST_INSTALLED_DIR}
+ HostData=@REL_HOST_TO_DATA@share/Qt6
+-HostBinaries=@REL_PATH@bin
++HostBinaries=@QT6_HOST_BINDIR@
+ HostLibraries=@REL_PATH@lib
+ HostLibraryExecutables=tools/Qt6/bin

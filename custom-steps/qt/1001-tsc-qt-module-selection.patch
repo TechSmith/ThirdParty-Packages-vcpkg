@@ -1,0 +1,303 @@
+diff --git a/ports/qt/vcpkg.json b/ports/qt/vcpkg.json
+index 3a24c1d026..cb8c6b4989 100644
+--- a/ports/qt/vcpkg.json
++++ b/ports/qt/vcpkg.json
+@@ -6,261 +6,58 @@
+   "license": null,
+   "dependencies": [
+     {
+-      "name": "qt3d",
++      "name": "qtbase",
+       "default-features": false,
+       "features": [
+-        "animation",
+-        "assimp",
+-        "extras",
+-        "input",
+-        "logic",
+-        "qml",
+-        "render",
+-        "rhi"
++        "gui",
++        "widgets",
++        "network",
++        "png",
++        "jpeg",
++        "freetype",
++        "harfbuzz",
++        "doubleconversion",
++        "opengl"
+       ]
+     },
+     {
+-      "name": "qt5compat",
++      "name": "qtbase",
+       "default-features": false,
+       "features": [
+-        "big-codecs",
+-        "codecs",
+-        "qml",
+-        "textcodec"
+-      ]
+-    },
+-    {
+-      "name": "qtapplicationmanager",
+-      "features": [
+-        "installer",
+-        "package-server"
++        "openssl",
++        "windeployqt"
+       ],
+-      "platform": "android | ios | linux | osx | qnx | (windows & !uwp & (arm64 | x64))"
++      "platform": "windows"
+     },
+     {
+       "name": "qtbase",
+-      "default-features": false
+-    },
+-    {
+-      "name": "qtcanvaspainter",
+-      "default-features": false,
+-      "features": [
+-        "qml",
+-        "widgets"
+-      ]
+-    },
+-    {
+-      "name": "qtcharts",
+       "default-features": false,
+       "features": [
+-        "qml"
+-      ]
+-    },
+-    "qtcoap",
+-    "qtconnectivity",
+-    "qtdatavis3d",
+-    "qtdeclarative",
+-    {
+-      "name": "qtdeviceutilities",
+-      "default-features": false,
+-      "platform": "linux"
+-    },
+-    "qtdoc",
+-    {
+-      "name": "qtgraphs",
+-      "features": [
+-        "canvaspainter"
+-      ]
+-    },
+-    {
+-      "name": "qtgrpc",
+-      "features": [
+-        "qml"
+-      ]
+-    },
+-    {
+-      "name": "qtimageformats",
+-      "default-features": false,
+-      "features": [
+-        "jasper",
+-        "tiff",
+-        "webp"
+-      ]
+-    },
+-    {
+-      "name": "qtinterfaceframework",
+-      "features": [
+-        "mqtt"
+-      ]
+-    },
+-    "qtlanguageserver",
+-    {
+-      "name": "qtlottie",
+-      "default-features": false,
+-      "features": [
+-        "qml"
+-      ]
+-    },
+-    {
+-      "name": "qtmqtt",
+-      "features": [
+-        "websockets"
+-      ]
+-    },
+-    {
+-      "name": "qtmultimedia",
+-      "default-features": false,
+-      "features": [
+-        "ffmpeg",
+-        "qml",
+-        "widgets"
+-      ]
+-    },
+-    {
+-      "name": "qtmultimedia",
+-      "default-features": false,
+-      "features": [
+-        {
+-          "name": "gstreamer",
+-          "platform": "linux"
+-        }
++        "securetransport"
+       ],
+-      "platform": "!windows"
+-    },
+-    "qtnetworkauth",
+-    {
+-      "name": "qtopcua",
+-      "features": [
+-        "qml"
+-      ]
+-    },
+-    {
+-      "name": "qtpositioning",
+-      "default-features": false,
+-      "features": [
+-        "qml"
+-      ]
++      "platform": "osx"
+     },
+     {
+-      "name": "qtquick3d",
++      "name": "qtdeclarative",
+       "default-features": false
+     },
+-    "qtquicktimeline",
+-    {
+-      "name": "qtremoteobjects",
+-      "default-features": false,
+-      "features": [
+-        "qml"
+-      ]
+-    },
+-    {
+-      "name": "qtscxml",
+-      "default-features": false,
+-      "features": [
+-        "qml"
+-      ]
+-    },
+-    {
+-      "name": "qtsensors",
+-      "default-features": false,
+-      "features": [
+-        "qml"
+-      ]
+-    },
+-    "qtserialbus",
+-    "qtserialport",
+-    "qtshadertools",
+     {
+-      "name": "qtspeech",
+-      "default-features": false,
+-      "platform": "!(windows & x86)"
+-    },
+-    {
+-      "name": "qtsvg",
+-      "features": [
+-        "widgets"
+-      ]
+-    },
+-    "qttasktree",
+-    {
+-      "name": "qttools",
+-      "default-features": false,
+-      "features": [
+-        "assistant",
+-        "designer",
+-        "qml"
+-      ]
+-    },
+-    "qttranslations",
+-    "qtvirtualkeyboard",
+-    {
+-      "name": "qtwebchannel",
+-      "default-features": false,
+-      "features": [
+-        "qml"
+-      ]
+-    },
+-    {
+-      "name": "qtwebengine",
++      "name": "qtmultimedia",
+       "default-features": false
+     },
+     {
+-      "name": "qtwebengine",
+-      "default-features": false,
+-      "features": [
+-        "geolocation",
+-        "spellchecker",
+-        "webchannel"
+-      ],
+-      "platform": "(linux | osx | (windows & x64)) & !static"
+-    },
+-    {
+-      "name": "qtwebsockets",
++      "name": "qtsvg",
+       "default-features": false,
+       "features": [
+-        "qml"
++        "widgets"
+       ]
+-    },
+-    {
+-      "name": "qtwebview",
+-      "default-features": false,
+-      "platform": "x64 | arm64"
+-    },
+-    {
+-      "name": "qtwebview",
+-      "default-features": false,
+-      "features": [
+-        "webengine"
+-      ],
+-      "platform": "!static & !(windows & arm)"
+     }
+   ],
+-  "default-features": [
+-    "default-features"
+-  ],
++  "default-features": [],
+   "features": {
+     "default-features": {
+       "description": "Platform-dependent default features",
+-      "dependencies": [
+-        {
+-          "name": "qtactiveqt",
+-          "platform": "windows"
+-        },
+-        {
+-          "name": "qtquick3d",
+-          "features": [
+-            "openxr"
+-          ],
+-          "platform": "!uwp"
+-        },
+-        {
+-          "name": "qtwayland",
+-          "features": [
+-            "qml"
+-          ],
+-          "platform": "linux"
+-        }
+-      ]
++      "dependencies": []
+     }
+   }
+ }
+diff --git a/ports/qtmultimedia/vcpkg.json b/ports/qtmultimedia/vcpkg.json
+index 718640ac1d..ee0045a527 100644
+--- a/ports/qtmultimedia/vcpkg.json
++++ b/ports/qtmultimedia/vcpkg.json
+@@ -26,10 +26,6 @@
+     }
+   ],
+   "default-features": [
+-    {
+-      "name": "ffmpeg",
+-      "platform": "!emscripten"
+-    },
+     {
+       "name": "pipewire",
+       "platform": "linux"

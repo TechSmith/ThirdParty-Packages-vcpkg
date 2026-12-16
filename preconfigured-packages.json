@@ -722,8 +722,39 @@
           "bin": true,
           "share": true,
           "tools": false
-          }
         }
       }
+    },
+    {
+      "name": "qt",
+      "mac": {
+        "package": "qt",
+        "linkType": "dynamic",
+        "buildType": "release",
+        "vcpkgHash": "a8fd843b51157e24e6ced06a79ccdeb47a634527",
+        "publish": {
+          "include": true,
+          "lib": true,
+          "bin": true,
+          "share": true,
+          "tools": true,
+          "toolsMode": "arm64"
+        }
+      },
+      "win": {
+        "package": "qt",
+        "linkType": "dynamic",
+        "customTriplet": "x64-windows",
+        "vcpkgHash": "a8fd843b51157e24e6ced06a79ccdeb47a634527",
+        "publish": {
+          "debug": true,
+          "include": true,
+          "lib": true,
+          "bin": true,
+          "share": true,
+          "tools": true
+        }
+      }
+    }
   ]
 }
