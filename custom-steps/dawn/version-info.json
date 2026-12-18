@@ -4,9 +4,9 @@
     {
       "filename": "bin/webgpu_dawn.dll",
       "fileDescription": "Dawn is an open-source and cross-platform implementation of the WebGPU standard.",
-      "fileVersion": "2026.4.10",
+      "fileVersion": "2026.12.9",
       "productName": "Dawn",
-      "productVersion": "20260410.140140",
+      "productVersion": "20261209.214942",
       "copyright": "Copyright 2017-2023 The Dawn & Tint Authors"
     }
   ]

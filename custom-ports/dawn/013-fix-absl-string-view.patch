@@ -1,0 +1,36 @@
+diff --git a/src/dawn/utils/CommandLineParser.cpp b/src/dawn/utils/CommandLineParser.cpp
+index 5c431e8a..f6d5bd62 100644
+--- a/src/dawn/utils/CommandLineParser.cpp
++++ b/src/dawn/utils/CommandLineParser.cpp
+@@ -140,7 +140,7 @@ CommandLineParser::OptionBase::ParseResult
+     if (args.empty()) {
+         return {false, args, "expected a value"};
+     }
+ 
+-    mValue = args.front();
++    mValue.assign(args.front().data(), args.front().size());
+     return {true, args.subspan(1)};
+ }
+diff --git a/src/dawn/native/Pipeline.cpp b/src/dawn/native/Pipeline.cpp
+index 12d38421..8b957ecc 100644
+--- a/src/dawn/native/Pipeline.cpp
++++ b/src/dawn/native/Pipeline.cpp
+@@ -170,5 +170,6 @@
+     // Keep an initialized constants sets to handle duplicate initialization cases
+     absl::flat_hash_set<std::string_view> stageInitializedConstantIdentifiers;
+     for (auto [i, constant] : Enumerate(constants)) {
+         absl::string_view key = constant.key;
++        std::string_view keyView{key.data(), key.size()};
+         double value = constant.value;
+@@ -213,9 +214,9 @@
+         }
+ 
+-        if (!stageInitializedConstantIdentifiers.contains(key)) {
++        if (!stageInitializedConstantIdentifiers.contains(keyView)) {
+             if (metadata.uninitializedOverrides.contains(key)) {
+                 numUninitializedConstants--;
+             }
+-            stageInitializedConstantIdentifiers.insert(key);
++            stageInitializedConstantIdentifiers.insert(keyView);
+         } else {
+             // There are duplicate initializations

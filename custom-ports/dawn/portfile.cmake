@@ -2,7 +2,7 @@ if (VCPKG_TARGET_IS_EMSCRIPTEN)
     vcpkg_download_distfile(ARCHIVE
         URLS "https://github.com/google/dawn/releases/download/v${VERSION}/emdawnwebgpu_pkg-v${VERSION}.zip"
         FILENAME "emdawnwebgpu_pkg-v${VERSION}.zip"
-        SHA512 5fd1c1d29c6657ae9e33a0fe27e27e7fd0147591e43e506d00bcc5d75c70327b3e020c777c71b3421e0c7afc245b2807b247cbf59ea581083c47ac2b60b80d3e
+        SHA512 86d3670e0c8af06ffd5f30b24e77800bfc16cb8e67aa57bb560f1ef50c85779620a9667bdcb930ae35a067af34becf1bf840de5f6a1e066241c307315bce584f
     )
     vcpkg_extract_source_archive(
         SOURCE_PATH
@@ -36,24 +36,16 @@ vcpkg_from_github(
     OUT_SOURCE_PATH SOURCE_PATH
     REPO google/dawn
     REF "v${VERSION}"
-    SHA512 59c398e3a218d3776dc258582d90f7ba0e95181fe049c2afdfc734d6c9edf3ba489b283db93a79e04fa3cf0a934a2c9cfbf3cb330b16fee08b343bc45d0a568d
+    SHA512 30fcc4420cdfef1a740dff71a5aaf563cbc450cc9ced184d95e69047f21c3e3659c545433d386165a40b8a5eb8fb9f49c5198f4ec5d52138141b3eb18cf1e605
     HEAD_REF master
     PATCHES
         001-fix-windows-build.patch
-        002-fix-uwp.patch
-        003-fix-d3d11.patch
         004-deps.patch
         005-bsd-support.patch
-        # https://github.com/google/dawn/commit/fa4a364b9ff215f9fe95823ec89ccc922cf7b254 added a tint writer for the null backend.
-        # When building dawn[core] which only enables dawns null backend and tints null writer, src/dawn/native/ShaderModule.cpp failed to compile
-        # as it was expecting a transitive include of tint::Bindings from a shader language writer.
-        007-fix-tint-null-only-writer.patch
         008-wrong-dxcapi-include.patch
-        009-fix-tint-install.patch
         010-fix-glslang.patch
         011-fix-dxc.patch
-        # https://github.com/google/dawn/commit/d0a283a7a5e6320ca919f9580590371086f41dd6
-        012-fix-non-target-leaking.patch
+        013-fix-absl-string-view.patch
         # Apple Clang does not support implicit CTAD for aggregates (P1816R0/P1021R4).
         # Add explicit deduction guide for the `overloaded` helper struct.
         1001-tsc-fix-overloaded-ctad-macos.patch
@@ -83,7 +75,7 @@ endfunction()
 checkout_in_path(
     "${SOURCE_PATH}/third_party/jinja2"
     "https://chromium.googlesource.com/chromium/src/third_party/jinja2"
-    "c3027d884967773057bf74b957e3fea87e5df4d7"
+    "fde3c16799bd5937e4f15aedc9037c89f96236b9"
 )
 
 checkout_in_path(
@@ -95,13 +87,13 @@ checkout_in_path(
 checkout_in_path(
     "${SOURCE_PATH}/third_party/spirv-headers/src"
     "https://github.com/KhronosGroup/SPIRV-Headers"
-    "ce9dfb01496073a02d74581ae909384763b41ff8"
+    "fb7d5ab23313c09950e95d55d88366a2ce6f40c6"
 )
 
 checkout_in_path(
     "${SOURCE_PATH}/third_party/spirv-tools/src"
     "https://github.com/KhronosGroup/SPIRV-Tools"
-    "34bc8ea6f3f84d5ed7739daa66b01e7273aed458"
+    "58239f33b7dc29c1ed9c4d1eba6a4713bde04160"
     PATCHES
         # Dawn sets SPIRV_WERROR to OFF when building SPIRV-Tools, but https://github.com/KhronosGroup/SPIRV-Tools/commit/337fdb6a284fe7f7e374a14271f8e20e579f3263 ignores that CMake variable and forces /WX
         006-msvc-spirv-tools-disable-warnaserror.patch
@@ -110,7 +102,7 @@ checkout_in_path(
 checkout_in_path(
     "${SOURCE_PATH}/third_party/webgpu-headers/src"
     "https://github.com/webgpu-native/webgpu-headers"
-    "7d3186c3dd2c708703524027b46b8703534ab3cc"
+    "a1dc77409bb2b8bd80540cbf4b8db219e123e909"
 )
 
 vcpkg_find_acquire_program(PYTHON3)
@@ -239,6 +231,28 @@ if(UTILS_SRC_HEADERS)
     file(INSTALL ${UTILS_SRC_HEADERS} DESTINATION "${CURRENT_PACKAGES_DIR}/include/src/utils")
 endif()
 
+# src/utils/compiler.h has #error checks requiring Dawn's global build defines
+# (DAWN_HAVE_UTILS_BUILD_CONFIG, and DAWN_ENABLE_ASSERTS when NDEBUG isn't set).
+# Patch only the installed copy so consumers including Tint's internal headers
+# get those defines automatically. Dawn's own build is unaffected.
+set(DAWN_COMPILER_H "${CURRENT_PACKAGES_DIR}/include/src/utils/compiler.h")
+file(READ "${DAWN_COMPILER_H}" DAWN_COMPILER_H_ORIGINAL)
+string(REGEX REPLACE
+    "(#if !defined\\(DAWN_HAVE_UTILS_BUILD_CONFIG\\)\r?\n)#error[^\r\n]*"
+    "\\1#define DAWN_HAVE_UTILS_BUILD_CONFIG 1 // TechSmith: defined for package consumers"
+    DAWN_COMPILER_H_PATCHED "${DAWN_COMPILER_H_ORIGINAL}")
+string(REGEX REPLACE
+    "(#if !defined\\(NDEBUG\\) && !defined\\(DAWN_ENABLE_ASSERTS\\)\r?\n(//[^\r\n]*\r?\n)*)#error[^\r\n]*"
+    "\\1#define DAWN_ENABLE_ASSERTS 1 // TechSmith: defined for package consumers"
+    DAWN_COMPILER_H_PATCHED "${DAWN_COMPILER_H_PATCHED}")
+string(FIND "${DAWN_COMPILER_H_PATCHED}" "#define DAWN_HAVE_UTILS_BUILD_CONFIG 1" DAWN_BUILD_CONFIG_DEFINE_POS)
+string(FIND "${DAWN_COMPILER_H_PATCHED}" "#define DAWN_ENABLE_ASSERTS 1" DAWN_ENABLE_ASSERTS_DEFINE_POS)
+if(DAWN_BUILD_CONFIG_DEFINE_POS EQUAL -1 OR DAWN_ENABLE_ASSERTS_DEFINE_POS EQUAL -1)
+    message(FATAL_ERROR "Failed to patch build config checks in ${DAWN_COMPILER_H}. "
+                        "Dawn may have changed this header; update the patch in portfile.cmake.")
+endif()
+file(WRITE "${DAWN_COMPILER_H}" "${DAWN_COMPILER_H_PATCHED}")
+
 # Copy SPIRV-Tools libraries that Dawn builds internally
 foreach(BUILD_DIR_SUFFIX ${BUILD_DIR_SUFFIXES})
     set(BUILD_DIR "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}${BUILD_DIR_SUFFIX}")
@@ -253,6 +267,74 @@ foreach(BUILD_DIR_SUFFIX ${BUILD_DIR_SUFFIXES})
     if(EXISTS "${BUILD_DIR}/third_party/spirv-tools/source/opt/${PREFIX}SPIRV-Tools-opt${SUFFIX}")
         file(COPY "${BUILD_DIR}/third_party/spirv-tools/source/opt/${PREFIX}SPIRV-Tools-opt${SUFFIX}" DESTINATION "${DST_DIR}")
     endif()
+endforeach()
+
+# Combine all Tint static libraries into a single dawn_tint library.
+# Tint's internal library names change between Dawn versions, so consumers
+# linking a single library don't need to maintain a list of Tint library names.
+# Placeholder (empty) libs and command-line tool helpers are skipped, and the
+# individual tint libraries are removed once combined.
+if(VCPKG_TARGET_IS_WINDOWS)
+    set(TINT_ARCHIVER "")
+    foreach(BUILD_DIR_SUFFIX ${BUILD_DIR_SUFFIXES})
+        set(TINT_CMAKE_CACHE "${CURRENT_BUILDTREES_DIR}/${TARGET_TRIPLET}${BUILD_DIR_SUFFIX}/CMakeCache.txt")
+        if(NOT TINT_ARCHIVER AND EXISTS "${TINT_CMAKE_CACHE}")
+            file(STRINGS "${TINT_CMAKE_CACHE}" TINT_AR_LINE REGEX "^CMAKE_AR:FILEPATH=")
+            string(REGEX REPLACE "^CMAKE_AR:FILEPATH=" "" TINT_ARCHIVER "${TINT_AR_LINE}")
+        endif()
+    endforeach()
+    if(NOT TINT_ARCHIVER OR NOT EXISTS "${TINT_ARCHIVER}")
+        find_program(TINT_ARCHIVER NAMES lib.exe lib REQUIRED)
+    endif()
+elseif(VCPKG_TARGET_IS_OSX)
+    find_program(TINT_ARCHIVER NAMES libtool PATHS /usr/bin NO_DEFAULT_PATH REQUIRED)
+else()
+    message(FATAL_ERROR "Combining Tint libraries is only implemented for Windows and macOS.")
+endif()
+
+foreach(TINT_LIB_DIR "${CURRENT_PACKAGES_DIR}/lib" "${CURRENT_PACKAGES_DIR}/debug/lib")
+    if(NOT EXISTS "${TINT_LIB_DIR}")
+        continue()
+    endif()
+    if(TINT_LIB_DIR MATCHES "/debug/lib$")
+        set(TINT_CONFIG_SUFFIX "dbg")
+    else()
+        set(TINT_CONFIG_SUFFIX "rel")
+    endif()
+    file(GLOB TINT_LIBS "${TINT_LIB_DIR}/${PREFIX}tint_*${SUFFIX}")
+    set(TINT_LIBS_TO_COMBINE "")
+    foreach(TINT_LIB ${TINT_LIBS})
+        get_filename_component(TINT_LIB_NAME "${TINT_LIB}" NAME)
+        file(SIZE "${TINT_LIB}" TINT_LIB_SIZE)
+        if(TINT_LIB_SIZE GREATER 0 AND NOT TINT_LIB_NAME MATCHES "^${PREFIX}tint_cmd_")
+            list(APPEND TINT_LIBS_TO_COMBINE "${TINT_LIB}")
+        endif()
+    endforeach()
+    if(NOT TINT_LIBS_TO_COMBINE)
+        message(FATAL_ERROR "No Tint libraries found to combine in ${TINT_LIB_DIR}")
+    endif()
+
+    set(COMBINED_TINT_LIB "${TINT_LIB_DIR}/${PREFIX}dawn_tint${SUFFIX}")
+    set(TINT_RESPONSE_FILE "${CURRENT_BUILDTREES_DIR}/dawn_tint-${TARGET_TRIPLET}-${TINT_CONFIG_SUFFIX}.rsp")
+    if(VCPKG_TARGET_IS_WINDOWS)
+        list(TRANSFORM TINT_LIBS_TO_COMBINE REPLACE "^(.*)$" "\"\\1\"" OUTPUT_VARIABLE TINT_RSP_ENTRIES)
+        list(JOIN TINT_RSP_ENTRIES "\n" TINT_RSP_CONTENTS)
+        file(WRITE "${TINT_RESPONSE_FILE}" "${TINT_RSP_CONTENTS}\n")
+        set(TINT_COMBINE_COMMAND "${TINT_ARCHIVER}" /NOLOGO "/OUT:${COMBINED_TINT_LIB}" "@${TINT_RESPONSE_FILE}")
+    else()
+        list(JOIN TINT_LIBS_TO_COMBINE "\n" TINT_RSP_CONTENTS)
+        file(WRITE "${TINT_RESPONSE_FILE}" "${TINT_RSP_CONTENTS}\n")
+        set(TINT_COMBINE_COMMAND "${TINT_ARCHIVER}" -static -no_warning_for_no_symbols -o "${COMBINED_TINT_LIB}" -filelist "${TINT_RESPONSE_FILE}")
+    endif()
+
+    list(LENGTH TINT_LIBS_TO_COMBINE TINT_LIB_COUNT)
+    message(STATUS "Combining ${TINT_LIB_COUNT} Tint libraries into ${COMBINED_TINT_LIB}")
+    vcpkg_execute_required_process(
+        COMMAND ${TINT_COMBINE_COMMAND}
+        WORKING_DIRECTORY "${TINT_LIB_DIR}"
+        LOGNAME "combine-tint-${TARGET_TRIPLET}-${TINT_CONFIG_SUFFIX}"
+    )
+    file(REMOVE ${TINT_LIBS})
 endforeach()
 
 # Allow bin/webgpu_dawn.dll to be in the package even though this is a static build
